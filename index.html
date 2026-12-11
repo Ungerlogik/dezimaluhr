@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dezimaluhr</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#1f2430">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<style>
+  :root {
+    --bg: #f4f1ea;
+    --card: #fffdf8;
+    --ink: #1f2430;
+    --muted: #6b6f7a;
+    --accent: #b3261e;
+    --line: #d8d2c4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171c;
+      --card: #1e2128;
+      --ink: #ece8df;
+      --muted: #9a9ea8;
+      --accent: #ff6b5e;
+      --line: #343842;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: Georgia, "Times New Roman", serif;
+  }
+  main {
+    width: min(92vw, 460px);
+    text-align: center;
+    padding: 24px 0;
+  }
+  h1 {
+    font-weight: normal;
+    font-size: 1.4rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0 0 4px;
+  }
+  .sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 20px; }
+  svg { width: 100%; height: auto; display: block; }
+  .digital {
+    font-family: "Courier New", monospace;
+    font-size: clamp(2.2rem, 10vw, 3.4rem);
+    letter-spacing: 0.05em;
+    margin: 18px 0 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .label { color: var(--muted); font-size: 0.85rem; }
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 10px;
+    margin-top: 22px;
+  }
+  .box {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 6px;
+  }
+  .box .val {
+    font-family: "Courier New", monospace;
+    font-size: 1.15rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .box .label { font-size: 0.75rem; margin-top: 4px; }
+  .info { color: var(--muted); font-size: 0.8rem; margin-top: 20px; line-height: 1.5; }
+  .wake {
+    margin-top: 16px;
+    background: none;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 8px 16px;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  .wake[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  .wake[hidden] { display: none; }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dezimaluhr</h1>
+  <p class="sub">10 Stunden · 100 Minuten · 100 Sekunden</p>
+
+  <svg id="dial" viewBox="0 0 300 300" aria-label="Analoge Dezimaluhr">
+    <circle cx="150" cy="150" r="144" fill="var(--card)" stroke="var(--ink)" stroke-width="3"/>
+    <g id="ticks"></g>
+    <g id="numbers"></g>
+    <line id="hHand" x1="150" y1="160" x2="150" y2="78" stroke="var(--ink)" stroke-width="7" stroke-linecap="round"/>
+    <line id="mHand" x1="150" y1="166" x2="150" y2="40" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/>
+    <line id="sHand" x1="150" y1="172" x2="150" y2="30" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round"/>
+    <circle cx="150" cy="150" r="6" fill="var(--accent)"/>
+  </svg>
+
+  <div class="digital" id="digital">0:00:00</div>
+  <div class="label">Dezimalzeit (Ortszeit)</div>
+
+  <div class="compare">
+    <div class="box"><div class="val" id="normal">00:00:00</div><div class="label">Normale Zeit</div></div>
+    <div class="box"><div class="val" id="frac">0,00000</div><div class="label">Tagesanteil</div></div>
+    <div class="box"><div class="val" id="beats">@000</div><div class="label">Swatch .beats</div></div>
+  </div>
+
+  <p class="info">
+    1 Dezimalstunde = 2,4 h · 1 Dezimalminute = 86,4 s · 1 Dezimalsekunde = 0,864 s<br>
+    Mitternacht = 0 Uhr, Mittag = 5 Uhr
+  </p>
+  <button class="wake" id="wake" aria-pressed="false" hidden>Bildschirm anlassen: aus</button>
+</main>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+  const ticks = document.getElementById("ticks");
+  const numbers = document.getElementById("numbers");
+
+  // 100 Minutenstriche, jeder 10. lang (= volle Stunde)
+  for (let i = 0; i < 100; i++) {
+    const a = i / 100 * 2 * Math.PI;
+    const long = i % 10 === 0, mid = i % 5 === 0;
+    const r1 = 138, r2 = long ? 120 : (mid ? 127 : 132);
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", 150 + r1 * Math.sin(a));
+    l.setAttribute("y1", 150 - r1 * Math.cos(a));
+    l.setAttribute("x2", 150 + r2 * Math.sin(a));
+    l.setAttribute("y2", 150 - r2 * Math.cos(a));
+    l.setAttribute("stroke", "var(--ink)");
+    l.setAttribute("stroke-width", long ? 3 : 1);
+    ticks.appendChild(l);
+  }
+
+  // Ziffern 0 bis 9 (0 oben = Mitternacht, 5 unten = Mittag)
+  for (let i = 0; i < 10; i++) {
+    const a = i / 10 * 2 * Math.PI;
+    const t = document.createElementNS(NS, "text");
+    t.setAttribute("x", 150 + 100 * Math.sin(a));
+    t.setAttribute("y", 150 - 100 * Math.cos(a));
+    t.setAttribute("text-anchor", "middle");
+    t.setAttribute("dominant-baseline", "central");
+    t.setAttribute("font-size", "22");
+    t.setAttribute("font-family", "Georgia, serif");
+    t.setAttribute("fill", "var(--ink)");
+    t.textContent = i === 0 ? "10" : i;
+    numbers.appendChild(t);
+  }
+
+  const $ = id => document.getElementById(id);
+  const pad = (n, k = 2) => String(n).padStart(k, "0");
+  const rot = (el, frac) => el.setAttribute("transform", `rotate(${frac * 360} 150 150)`);
+
+  function update() {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const frac = (now - midnight) / 86400000;          // Anteil des Tages (Ortszeit)
+
+    const total = frac * 100000;                       // Dezimalsekunden seit Mitternacht
+    const h = Math.floor(total / 10000);
+    const m = Math.floor(total / 100) % 100;
+    const s = Math.floor(total) % 100;
+
+    $("digital").textContent = `${h}:${pad(m)}:${pad(s)}`;
+    $("normal").textContent = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+    $("frac").textContent = frac.toFixed(5).replace(".", ",");
+
+    // Swatch .beats: UTC+1, ohne Sommerzeit
+    const bmt = (now.getTime() + 3600000) % 86400000;
+    $("beats").textContent = "@" + pad(Math.floor(bmt / 86400), 3);
+
+    rot($("hHand"), frac);                             // 1 Umdrehung pro Tag
+    rot($("mHand"), (frac * 10) % 1);                  // 1 Umdrehung pro Dezimalstunde
+    rot($("sHand"), Math.floor(total % 100) / 100);    // springt jede Dezimalsekunde
+
+    requestAnimationFrame(update);
+  }
+  update();
+
+  // Offline-Betrieb: Service Worker registrieren (nur über http(s), nicht bei file://)
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+
+  // Optional: Bildschirm anlassen (praktisch als Tischuhr)
+  const wakeBtn = $("wake");
+  let lock = null, wantLock = false;
+  if ("wakeLock" in navigator) {
+    wakeBtn.hidden = false;
+    const setBtn = on => {
+      wakeBtn.setAttribute("aria-pressed", on);
+      wakeBtn.textContent = "Bildschirm anlassen: " + (on ? "an" : "aus");
+    };
+    const acquire = async () => {
+      try {
+        lock = await navigator.wakeLock.request("screen");
+        lock.addEventListener("release", () => { lock = null; if (!wantLock) setBtn(false); });
+        setBtn(true);
+      } catch { wantLock = false; setBtn(false); }
+    };
+    wakeBtn.addEventListener("click", () => {
+      wantLock = !wantLock;
+      if (wantLock) acquire(); else { lock && lock.release(); setBtn(false); }
+    });
+    // Sperre geht beim Wechsel in den Hintergrund verloren – beim Zurückkehren erneuern
+    document.addEventListener("visibilitychange", () => {
+      if (wantLock && document.visibilityState === "visible" && !lock) acquire();
+    });
+  }
+</script>
+</body>
+</html>
