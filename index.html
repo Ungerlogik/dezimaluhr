@@ -81,6 +81,13 @@
   }
   .box .label { font-size: 0.75rem; margin-top: 4px; }
   .info { color: var(--muted); font-size: 0.8rem; margin-top: 20px; line-height: 1.5; }
+  .modes { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; margin: 0 0 18px; }
+  .modes button {
+    background: none; border: 0; color: var(--muted); font: inherit; font-size: 0.95rem;
+    letter-spacing: 0.08em; padding: 8px 22px; cursor: pointer;
+  }
+  .modes button[aria-pressed="true"] { background: var(--ink); color: var(--bg); }
+  .half { color: var(--accent); font-size: 0.85rem; letter-spacing: 0.1em; min-height: 1.2em; }
   .wake {
     margin-top: 16px;
     background: none;
@@ -100,7 +107,11 @@
 <body>
 <main>
   <h1>Dezimaluhr</h1>
-  <p class="sub">10 Stunden · 100 Minuten · 100 Sekunden</p>
+  <p class="sub" id="sub">10 Stunden · 100 Minuten · 100 Sekunden</p>
+  <div class="modes" role="group" aria-label="Modus">
+    <button id="mLRZ" aria-pressed="true">LRZ</button>
+    <button id="mBHD" aria-pressed="false">BHD</button>
+  </div>
 
   <svg id="dial" viewBox="0 0 300 300" aria-label="Analoge Dezimaluhr">
     <circle cx="150" cy="150" r="144" fill="var(--card)" stroke="var(--ink)" stroke-width="3"/>
@@ -113,7 +124,8 @@
   </svg>
 
   <div class="digital" id="digital">0:00:00</div>
-  <div class="label">Dezimalzeit (Ortszeit)</div>
+  <div class="label" id="modeLabel">Dezimalzeit (Ortszeit)</div>
+  <div class="half" id="half"></div>
 
   <div class="compare">
     <div class="box"><div class="val" id="normal">00:00:00</div><div class="label">Normale Zeit</div></div>
@@ -121,10 +133,7 @@
     <div class="box"><div class="val" id="beats">@000</div><div class="label">Swatch .beats</div></div>
   </div>
 
-  <p class="info">
-    1 Dezimalstunde = 2,4 h · 1 Dezimalminute = 86,4 s · 1 Dezimalsekunde = 0,864 s<br>
-    Mitternacht = 0 Uhr, Mittag = 5 Uhr
-  </p>
+  <p class="info" id="info"></p>
   <button class="wake" id="wake" aria-pressed="false" hidden>Bildschirm anlassen: aus</button>
 </main>
 
@@ -164,6 +173,26 @@
   }
 
   const $ = id => document.getElementById(id);
+
+  // Modus: LRZ (10-Stunden-Tag) oder BHD (20-Stunden-Tag)
+  let MODE = "LRZ";
+  try { if (localStorage.getItem("dezimaluhr-mode") === "BHD") MODE = "BHD"; } catch (e) {}
+  const INFO = {
+    LRZ: "1 Dezimalstunde = 2,4 h · 1 Dezimalminute = 86,4 s · 1 Dezimalsekunde = 0,864 s<br>Mitternacht = 0 Uhr, Mittag = 5 Uhr",
+    BHD: "Tag = 2 × 10 Stunden · 1 Stunde = 100 Minuten<br>1 Stunde = 72 min · 1 Minute = 43,2 s · 1 Sekunde = 0,432 s<br>Mitternacht = 0 Uhr, Mittag = 10 Uhr"
+  };
+  function setMode(m) {
+    MODE = m;
+    try { localStorage.setItem("dezimaluhr-mode", m); } catch (e) {}
+    $("mLRZ").setAttribute("aria-pressed", m === "LRZ");
+    $("mBHD").setAttribute("aria-pressed", m === "BHD");
+    $("sub").textContent = m === "LRZ" ? "10 Stunden · 100 Minuten · 100 Sekunden" : "20 Stunden (2 × 10) · 100 Minuten · 100 Sekunden";
+    $("modeLabel").textContent = m === "LRZ" ? "Dezimalzeit LRZ (Ortszeit)" : "Dezimalzeit BHD (Ortszeit)";
+    $("info").innerHTML = INFO[m];
+  }
+  $("mLRZ").addEventListener("click", () => setMode("LRZ"));
+  $("mBHD").addEventListener("click", () => setMode("BHD"));
+  setMode(MODE);
   const pad = (n, k = 2) => String(n).padStart(k, "0");
   const rot = (el, frac) => el.setAttribute("transform", `rotate(${frac * 360} 150 150)`);
 
@@ -172,8 +201,10 @@
     const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const frac = (now - midnight) / 86400000;          // Anteil des Tages (Ortszeit)
 
-    const total = frac * 100000;                       // Dezimalsekunden seit Mitternacht
-    const h = Math.floor(total / 10000);
+    // LRZ: 10 h/Tag, BHD: 20 h/Tag (2 x 10). In beiden Modi: 100 min/h, 100 s/min
+    const hpd = MODE === "BHD" ? 20 : 10;
+    const total = frac * hpd * 10000;                  // Dezimalsekunden seit Mitternacht
+    const h = Math.floor(total / 10000);               // BHD: 0 bis 19
     const m = Math.floor(total / 100) % 100;
     const s = Math.floor(total) % 100;
 
@@ -185,8 +216,8 @@
     const bmt = (now.getTime() + 3600000) % 86400000;
     $("beats").textContent = "@" + pad(Math.floor(bmt / 86400), 3);
 
-    rot($("hHand"), frac);                             // 1 Umdrehung pro Tag
-    rot($("mHand"), (frac * 10) % 1);                  // 1 Umdrehung pro Dezimalstunde
+    rot($("hHand"), (total / 10000 % 10) / 10 + 0);    // Zifferblatt hat immer 10 Stunden
+    rot($("mHand"), (total / 100 % 100) / 100);        // 1 Umdrehung pro Dezimalstunde
     rot($("sHand"), Math.floor(total % 100) / 100);    // springt jede Dezimalsekunde
 
     requestAnimationFrame(update);
